@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Social Calendar Pro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
+<style>
+  body { background:#f5f7fa; }
+  .fc { background:#fff; padding:15px; border-radius:16px; box-shadow:0 10px 30px rgba(0,0,0,.08); }
+  .fc-event { cursor:pointer; border-radius:10px; padding:2px 6px; }
+  .fc-day-past { background-color: #e9ecef !important; pointer-events:none; }
+  .mini-modal { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+                background:#fff; border-radius:10px; padding:20px; box-shadow:0 10px 30px rgba(0,0,0,0.2);
+                z-index:1055; display:none; max-width:300px; }
+  .selected-accounts { margin-top:10px; font-size:0.9rem; color:#333; }
+  .selected-accounts span { background:#e9ecef; padding:3px 8px; border-radius:12px; margin:2px; display:inline-block; }
+  #selectedFilesContainer div { display:flex; align-items:center; margin-bottom:4px; }
+  #selectedFilesContainer span { margin-right:6px; }
+</style>
+</head>
+<body>
+<!-- Auth Modal -->
+<div class="modal fade" id="authModal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 shadow">
+      <div class="modal-header border-0">
+        <h5 class="modal-title">🔐 Вход</h5>
+      </div>
+      <div class="modal-body">
+        <input class="form-control mb-2" id="authEmail" placeholder="Email">
+        <input class="form-control mb-2" id="authPassword" type="password" placeholder="Пароль">
+        <div id="authError" class="text-danger small d-none"></div>
+      </div>
+      <div class="modal-footer border-0 d-flex gap-2">
+        <button class="btn btn-outline-secondary w-50" onclick="register()">Регистрация</button>
+        <button class="btn btn-primary w-50" onclick="login()">Войти</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3>📅 Календарь автопостинга</h3>
+    <button class="btn btn-secondary mb-3" onclick="openSettingsModal()">⚙ Настройки аккаунтов</button>
+  </div>
+  <div id="calendar"></div>
+</div>
+
+<!-- Post Modal -->
+<div class="modal fade" id="postModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Создание / редактирование поста</h5>
+        <button class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-4">
+            <button class="btn btn-dark w-100 mb-2" onclick="showMiniModal('tiktok')">TikTok</button>
+            <button class="btn btn-primary w-100 mb-2" onclick="showMiniModal('telegram')">Telegram</button>
+            <button class="btn btn-danger w-100" onclick="showMiniModal('instagram')">Instagram</button>
+            <div id="selectedAccountsDisplay" class="selected-accounts"></div>
+          </div>
+          <div class="col-md-8">
+            <form id="postForm">
+              <div class="mb-2">
+                <label class="form-label">Дата и время</label>
+                <input type="datetime-local" id="postTime" class="form-control">
+              </div>
+
+              <div class="mb-2">
+                <label class="form-label">Медиа</label>
+                <div id="mediaUrlsContainer">
+                  <!-- Ссылки на медиа будут в виде отдельных input'ов -->
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary mt-1" onclick="addMediaUrl()">➕ Добавить ссылку</button>
+              </div>
+
+              <div class="mb-2">
+                <label class="form-label">Текст</label>
+                <textarea id="postText" class="form-control" placeholder="Введите текст поста..." rows="2" oninput="autoResizeTextarea(this)"></textarea>
+              </div>
+
+              <div class="d-flex justify-content-between">
+                <button type="button" class="btn btn-success" onclick="savePost()">💾 Сохранить</button>
+                <button type="button" class="btn btn-primary" onclick="postNow()">🚀 Сделать пост сейчас</button>
+                <button type="button" class="btn btn-outline-danger d-none" id="deleteBtn" onclick="deletePost()">🗑 Удалить</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Mini Modal -->
+<div id="miniModal" class="mini-modal">
+  <h6 id="miniModalTitle">Выберите аккаунты</h6>
+  <div id="miniModalContent"></div>
+  <div class="mt-2 text-end">
+    <button class="btn btn-sm btn-primary" onclick="confirmAccounts()">OK</button>
+    <button class="btn btn-sm btn-secondary" onclick="closeMiniModal()">Отмена</button>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal fade" id="settingsModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Настройки аккаунтов</h5>
+        <button class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3"><h6>Telegram</h6>
+          <div id="telegramAccountsContainer"></div>
+          <button class="btn btn-sm btn-primary" onclick="addTelegramAccount()">➕ Добавить аккаунт</button>
+        </div>
+        <div class="mb-3"><h6>TikTok</h6><div id="tiktokAccountsContainer"></div>
+          <button class="btn btn-sm btn-primary" onclick="addTikTokAccount()">➕ Добавить аккаунт</button>
+        </div>
+        <div class="mb-3"><h6>Instagram</h6><div id="instagramAccountsContainer"></div>
+          <button class="btn btn-sm btn-primary" onclick="addInstagramAccount()">➕ Добавить аккаунт</button>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-success" data-bs-dismiss="modal" onclick="saveAccounts()">Сохранить</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
+<script>
+let CURRENT_USER = null;
+const authModal = new bootstrap.Modal(document.getElementById('authModal'));
+const modal = new bootstrap.Modal(document.getElementById('postModal'));
+let calendar, activeEvent = null, selectedPlatform = null;
+const postText = document.getElementById('postText');
+const miniModal = document.getElementById('miniModal');
+const miniModalContent = document.getElementById('miniModalContent');
+const selectedAccountsDisplay = document.getElementById('selectedAccountsDisplay');
+const telegramAccountsContainer = document.getElementById('telegramAccountsContainer');
+const tiktokAccountsContainer = document.getElementById('tiktokAccountsContainer');
+const instagramAccountsContainer = document.getElementById('instagramAccountsContainer');
+const accountsSettings = { telegram: [], tiktok: [], instagram: [] };
+let postsByDay = {};
+const postsById = {};
+let selectedMediaUrls = [];
+const isVideo = u => /\.(mp4|mov|webm)(\?.*)?$/i.test(u.trim());
+const isPhoto = u => /\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(u.trim());
+
+function getSelectedAccounts(dateStr){
+  return postsByDay[dateStr]?.accounts || {telegram:[],instagram:[],tiktok:[]};
+}
+
+function autoResizeTextarea(el){
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+
+// Добавление новой строки медиа
+function addMediaUrl(value=''){
+  const container = document.getElementById('mediaUrlsContainer');
+  const div = document.createElement('div');
+  div.className = 'd-flex mb-1';
+  div.innerHTML = `
+    <input type="text" class="form-control me-2" value="${value}" placeholder="https://site.com/photo.jpg" oninput="updateMediaList()">
+    <button type="button" class="btn btn-danger btn-sm" onclick="this.parentElement.remove(); updateMediaList()">✖</button>
+  `;
+  container.appendChild(div);
+}
+
+// Обновление массива ссылок при сохранении
+function updateMediaList(){
+  const inputs = document.querySelectorAll('#mediaUrlsContainer input');
+  selectedMediaUrls = Array.from(inputs).map(i => i.value.trim()).filter(Boolean);
+}
+
+// При открытии модалки заполняем медиа
+function fillMediaInputs(media){
+  const container = document.getElementById('mediaUrlsContainer');
+  container.innerHTML = '';
+  media.forEach(url => addMediaUrl(url));
+}
+
+
+async function login(){
+  const email = authEmail.value;
+  const password = authPassword.value;
+  const err = authError;
+  err.classList.add('d-none');
+
+  try{
+    const res = await fetch('https://dev-ai.dubadu.com/api/v1/scheduler/login',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ email, password })
+    });
+    if(!res.ok) throw new Error('Неверные данные');
+    CURRENT_USER = await res.json();
+    localStorage.setItem('autopost_user', JSON.stringify(CURRENT_USER));
+    authModal.hide();
+    initApp();
+  }catch(e){
+    err.textContent = e.message;
+    err.classList.remove('d-none');
+  }
+}
+
+async function register(){
+  const email = authEmail.value;
+  const password = authPassword.value;
+  const err = authError;
+
+  err.classList.add('d-none');
+
+  try{
+    const res = await fetch('https://dev-ai.dubadu.com/api/v1/scheduler/register',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ email, password })
+    });
+
+    if(!res.ok) throw new Error('Пользователь уже существует');
+
+    CURRENT_USER = await res.json();
+    localStorage.setItem('autopost_user', JSON.stringify(CURRENT_USER));
+
+    authModal.hide();
+    initApp();
+
+  }catch(e){
+    err.textContent = e.message;
+    err.classList.remove('d-none');
+  }
+}
+
+async function loadAccountsFromApi(){
+  const res = await fetch(
+    `https://dev-ai.dubadu.com/api/v1/scheduler/accounts/${CURRENT_USER.id}`
+  );
+  const rows = await res.json();
+
+  accountsSettings.telegram = rows
+    .filter(a => a.platform === 'telegram')
+    .map(a => ({
+      id: a.id,
+      username: a.display_name,
+      identifier: a.data?.identifier || '',
+      chat_id: a.data?.chat_id || null,
+      status: ''
+    }));
+
+  accountsSettings.tiktok = rows
+    .filter(a => a.platform === 'tiktok')
+    .map(a => ({
+      id: a.id,
+      displayName: a.display_name,
+      cookiesUrl: a.data?.cookiesUrl || ''
+    }));
+
+  accountsSettings.instagram = rows
+    .filter(a => a.platform === 'instagram')
+    .map(a => ({
+      id: a.id,
+      displayName: a.display_name,
+      token: a.data?.token || '',
+      accountId: a.data?.accountId || ''
+    }));
+}
+
+async function loadScheduledPosts() {
+  const res = await fetch(`https://dev-ai.dubadu.com/api/v1/scheduler/posts/${CURRENT_USER.id}`);
+  const posts = await res.json();
+
+  posts.forEach(p => {
+    // Сохраняем пост по его ID
+    postsById[p.id] = {
+      id: p.id,
+      platform: p.platform,
+      run_at: p.run_at,
+      text: p.text,
+      media: p.media_urls,
+      account_ids: p.account_ids
+    };
+
+    // Добавляем событие в календарь
+    calendar.addEvent({ id: p.id, title: p.platform, start: p.run_at });
+  });
+}
+
+function renderSelectedAccountsForPost(post){
+  let html = '';
+
+  // Если вдруг приходит null/undefined, делаем пустой массив
+  const accountIds = Array.isArray(post.account_ids) ? post.account_ids : [];
+
+  for(const platform of ['telegram','instagram','tiktok']){
+    accountIds
+      .filter(id => accountsSettings[platform].some(a => a.id === id))
+      .forEach(accId => {
+        const acc = accountsSettings[platform].find(a => a.id === accId);
+        if(acc) html += `<span>${platform}: ${acc.username || acc.displayName}</span>`;
+      });
+  }
+
+  selectedAccountsDisplay.innerHTML = html;
+}
+
+
+function logout(){
+  localStorage.removeItem('autopost_user');
+  location.reload();
+}
+
+async function initApp(){
+  console.log('LOGGED AS:', CURRENT_USER.email);
+
+  await loadAccountsFromApi();
+  await loadScheduledPosts();
+}
+function getAccountsByPost(post) {
+  const accountIds = Array.isArray(post.account_ids) ? post.account_ids : [];
+  return accountIds.map(id => {
+    for (const platform of ['telegram','instagram','tiktok']) {
+      const acc = accountsSettings[platform].find(a => a.id === id);
+      if(acc) return { platform, ...acc };
+    }
+    return null;
+  }).filter(Boolean);
+}
+
+async function saveAccounts() {
+  if (!CURRENT_USER) return alert('Неавторизованный пользователь');
+
+  for (const platform of ['telegram', 'instagram', 'tiktok']) {
+    const savedAccs = new Set(); // будем хранить уникальные аккаунты в виде строки
+
+    for (const acc of accountsSettings[platform]) {
+      // Формируем ключ уникальности по платформе
+      let key = '';
+      if (platform === 'telegram') key = `${acc.username}|${acc.identifier}`;
+      if (platform === 'tiktok') key = `${acc.displayName}|${acc.cookiesUrl}`;
+      if (platform === 'instagram') key = `${acc.displayName}|${acc.token}|${acc.accountId}`;
+
+      // Если такой аккаунт уже был, пропускаем
+      if (savedAccs.has(key)) continue;
+
+      savedAccs.add(key);
+
+      const payload = {
+        user_id: CURRENT_USER.id,
+        platform,
+        display_name: acc.displayName || acc.username || '',
+        data: acc
+      };
+
+      await fetch('https://dev-ai.dubadu.com/api/v1/scheduler/accounts', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+
+  alert('Аккаунты сохранены!');
+}
+
+
+// ---------------- CALENDAR ----------------
+document.addEventListener('DOMContentLoaded', () => {
+  calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+    initialView: 'dayGridMonth',
+    locale:'ru',
+    timeZone: 'local',
+    selectable:true,
+
+    dateClick(info){
+      activeEvent = null;
+      document.getElementById('deleteBtn').classList.add('d-none');
+      document.querySelector('button[onclick="postNow()"]').style.display = 'inline-block';
+      const postTimeEl = document.getElementById('postTime');
+      if(postTimeEl) postTimeEl.value = info.dateStr+'T12:00';
+
+      postsByDay[info.dateStr] ??= {
+        accounts:{telegram:[],tiktok:[],instagram:[]},
+        text:'',
+        media:[]
+      };
+
+      postText.value = postsByDay[info.dateStr].text || '';
+      selectedMediaUrls = postsByDay[info.dateStr].media || [];
+      fillMediaInputs(selectedMediaUrls);
+
+      renderSelectedAccounts(info.dateStr);
+      modal.show();
+    },
+
+    eventClick(info) {
+        activeEvent = info.event;
+        const post = postsById[info.event.id];
+        if(!post) return;
+
+        document.getElementById('deleteBtn').classList.remove('d-none');
+
+        const postTimeEl = document.getElementById('postTime');
+        if(postTimeEl) postTimeEl.value = post.run_at.slice(0,16);
+
+        postText.value = post.text || '';
+        selectedMediaUrls = post.media || [];
+        fillMediaInputs(selectedMediaUrls);
+
+        renderSelectedAccountsForPost(post); // сюда нужно доработать
+
+        // Заполняем postsByDay для редактирования
+        const dateStr = post.run_at.split('T')[0];
+        postsByDay[dateStr] = {
+            accounts: getAccountsByPost(post), // функция, которая вернёт объект {telegram:[], instagram:[], tiktok:[]}
+            text: post.text || '',
+            media: post.media || []
+        };
+
+        modal.show();
+    }
+
+
+  });
+  calendar.render(); // ✅ СНАЧАЛА render
+
+  const saved = localStorage.getItem('autopost_user');
+  if(saved){
+    CURRENT_USER = JSON.parse(saved);
+    initApp(); // ✅ ТЕПЕРЬ МОЖНО
+  } else {
+    authModal.show();
+  }
+});
+
+async function deletePost(){
+  if(!activeEvent) return;
+
+  if(!confirm("Удалить этот пост?")) return;
+
+  try {
+    const res = await fetch(`https://dev-ai.dubadu.com/api/v1/scheduler/posts/${activeEvent.id}`, {
+      method: 'DELETE'
+    });
+
+    if(!res.ok) throw new Error("Ошибка удаления поста");
+
+    // Удаляем локально
+    const post = postsById[activeEvent.id];
+    if(post){
+      const dateStr = post.run_at.split('T')[0];
+      delete postsByDay[dateStr];
+      delete postsById[activeEvent.id];
+    }
+
+    activeEvent.remove();
+    activeEvent = null;
+    modal.hide();
+    alert("Пост удалён!");
+  } catch(e){
+    alert("Ошибка при удалении поста: " + e.message);
+  }
+}
+// ---------------- MINI MODAL ----------------
+function showMiniModal(platform){
+  selectedPlatform = platform;
+  const dateStr = document.getElementById('postTime').value.split('T')[0];
+  miniModalContent.innerHTML = '';
+  accountsSettings[platform].forEach((acc,i)=>{
+    let label = acc.username || acc.displayName || acc.name || acc.token || acc.cookiesUrl;
+    miniModalContent.innerHTML += `<div class="form-check">
+      <input class="form-check-input" type="checkbox" value="${label}" 
+      ${postsByDay[dateStr].accounts[platform].includes(label)?'checked':''}>
+      <label class="form-check-label">${label}</label>
+    </div>`;
+  });
+  miniModal.style.display='block';
+}
+
+function confirmAccounts(){
+  const dateStr = document.getElementById('postTime').value.split('T')[0];
+  postsByDay[dateStr].accounts[selectedPlatform] = [...miniModalContent.querySelectorAll('input:checked')].map(i=>i.value);
+  miniModal.style.display='none';
+  renderSelectedAccounts(dateStr);
+}
+
+function closeMiniModal(){ miniModal.style.display='none'; }
+function renderSelectedAccounts(dateStr) {
+  const accounts = postsByDay[dateStr]?.accounts || { telegram: [], instagram: [], tiktok: [] };
+  let html = '';
+
+  Object.entries(accounts).forEach(([platform, list]) => {
+    list.forEach((acc, index) => {
+      html += `<span>
+        ${platform}: ${acc} 
+        <button type="button" onclick="removeAccount('${dateStr}','${platform}',${index})">✖</button>
+      </span>`;
+    });
+  });
+
+  selectedAccountsDisplay.innerHTML = html;
+}
+
+function removeAccount(dateStr, platform, index) {
+  postsByDay[dateStr].accounts[platform].splice(index,1);
+  renderSelectedAccounts(dateStr);
+
+  // Опционально: сразу сохранить изменения в базе, если редактируем существующий пост
+  if(activeEvent) savePost(); 
+}
+
+// ---------------- SETTINGS MODAL ----------------
+// Создаём глобально один экземпляр
+const settingsModalEl = document.getElementById('settingsModal');
+const settingsModal = new bootstrap.Modal(settingsModalEl);
+
+function openSettingsModal(){
+  telegramAccountsContainer.innerHTML = '';
+  tiktokAccountsContainer.innerHTML = '';
+  instagramAccountsContainer.innerHTML = '';
+
+  accountsSettings.telegram.forEach(renderTelegramRow);
+  accountsSettings.tiktok.forEach(renderTikTokRow);
+  accountsSettings.instagram.forEach(renderInstagramRow);
+
+  settingsModal.show();
+}
+
+async function deleteAccount(accountId, platform, index){
+  if(!confirm("Удалить аккаунт?")) return;
+
+  try{
+    const res = await fetch(`https://dev-ai.dubadu.com/api/v1/scheduler/accounts/${accountId}`, {
+      method: 'DELETE'
+    });
+    if(!res.ok) throw new Error("Ошибка удаления аккаунта");
+
+    // Удаляем локально сразу со страницы
+    accountsSettings[platform].splice(index, 1);
+    openSettingsModal(); // перерисовываем список
+    alert("Аккаунт удалён!");
+  }catch(e){
+    alert("Ошибка при удалении аккаунта: " + e.message);
+  }
+}
+
+function addTelegramAccount(){ 
+  accountsSettings.telegram.push({
+    username:'',
+    identifier:'',
+    chat_id:null,
+    status:''
+  }); 
+  openSettingsModal(); 
+}
+function renderTelegramRow(acc, i){
+  const platform = 'telegram';
+  telegramAccountsContainer.innerHTML += `
+  <div class="border p-2 mb-2 rounded">
+    <input class="form-control mb-1"
+      placeholder="Отображаемое имя"
+      value="${acc.username}"
+      oninput="accountsSettings.telegram[${i}].username=this.value">
+
+    <input class="form-control mb-1"
+      placeholder="@username или https://t.me/..."
+      value="${acc.identifier||''}"
+      oninput="accountsSettings.telegram[${i}].identifier=this.value">
+
+    <button class="btn btn-sm btn-outline-primary mb-1"
+      onclick="checkTelegramChatId(${i})">
+      🔍 Проверить ID
+    </button>
+
+    <div class="small text-muted">${acc.status||''}</div>
+
+    <button class="btn btn-danger btn-sm mt-1"
+      onclick="deleteAccount('${acc.id}', '${platform}', ${i})">
+      ✖
+    </button>
+  </div>`;
+}
+async function checkTelegramChatId(index){
+  const acc = accountsSettings.telegram[index];
+
+  if(!acc.identifier){
+    acc.status = '❌ Укажи username или ссылку';
+    openSettingsModal();
+    return;
+  }
+
+  acc.status = '⏳ Ожидание сообщения боту...';
+  openSettingsModal();
+
+  try{
+    const res = await fetch(
+      'https://dev-ai.dubadu.com/api/v1/autopost/telegram/fetch-chat-id-by-update',
+      {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ identifier: acc.identifier })
+      }
+    );
+
+    if(!res.ok) throw new Error('API error');
+
+    const data = await res.json();
+
+    acc.chat_id = data.chat_id;
+    acc.status = '✅ chat_id: ' + data.chat_id;
+  }catch(e){
+    acc.status = '❌ Бот не получил сообщение';
+  }
+
+  openSettingsModal();
+}
+
+
+function addTikTokAccount(){ accountsSettings.tiktok.push({displayName:'', cookiesUrl:''}); openSettingsModal(); }
+function renderTikTokRow(acc, i){
+  const platform = 'tiktok';
+  tiktokAccountsContainer.innerHTML += `<div class="d-flex mb-2">
+    <input class="form-control me-2 mb-1" placeholder="Имя аккаунта" value="${acc.displayName}" oninput="accountsSettings.tiktok[${i}].displayName=this.value">
+    <input class="form-control me-2" placeholder="Ссылка на cookies" value="${acc.cookiesUrl}" oninput="accountsSettings.tiktok[${i}].cookiesUrl=this.value">
+    <button class="btn btn-danger btn-sm" onclick="deleteAccount('${acc.id}', '${platform}', ${i})">✖</button>
+  </div>`;
+}
+
+
+function addInstagramAccount(){ accountsSettings.instagram.push({displayName:'', token:'', accountId:''}); openSettingsModal(); }
+function renderInstagramRow(acc, i){
+  const platform = 'instagram';
+  instagramAccountsContainer.innerHTML += `<div class="d-flex mb-2">
+    <input class="form-control me-2 mb-1" placeholder="Имя аккаунта" value="${acc.displayName}" oninput="accountsSettings.instagram[${i}].displayName=this.value">
+    <input class="form-control me-2 mb-1" placeholder="Token" value="${acc.token}" oninput="accountsSettings.instagram[${i}].token=this.value">
+    <input class="form-control me-2" placeholder="ID аккаунта" value="${acc.accountId}" oninput="accountsSettings.instagram[${i}].accountId=this.value">
+    <button class="btn btn-danger btn-sm" onclick="deleteAccount('${acc.id}', '${platform}', ${i})">✖</button>
+  </div>`;
+}
+
+
+// ---------------- POST CRUD ----------------
+async function savePost() {
+  const runAt = document.getElementById('postTime').value;
+  if (!runAt) return alert('Выбери дату и время');
+
+  const dateStr = runAt.split('T')[0];
+  const media = selectedMediaUrls;
+
+  // 👉 если редактируем
+  if (activeEvent) {
+    const post = postsById[activeEvent.id];
+    if (!post) return alert('Пост не найден');
+
+    const platform = post.platform;
+
+    // ✅ account_ids БЕРЁМ ТОЛЬКО ИЗ postsByDay
+    const labels = postsByDay[dateStr]?.accounts?.[platform] || [];
+
+    const account_ids = accountsSettings[platform]
+      .filter(a =>
+        labels.includes(
+          a.username ||
+          a.displayName ||
+          a.name ||
+          a.token ||
+          a.cookiesUrl
+        )
+      )
+      .map(a => a.id);
+
+    const res = await fetch(
+      `https://dev-ai.dubadu.com/api/v1/scheduler/posts/${post.id}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: CURRENT_USER.id,
+          platform,
+          account_ids,
+          run_at: runAt,
+          text: postText.value,
+          media_urls: media,
+          payload: {}
+        })
+      }
+    );
+
+    if (!res.ok) {
+      const err = await res.text();
+      console.error(err);
+      return alert('Ошибка обновления поста');
+    }
+
+    const updated = await res.json();
+
+    // ✅ обновляем локально
+    postsById[updated.id] = updated;
+
+    activeEvent.setStart(updated.run_at);
+    activeEvent.setProp('title', updated.platform);
+
+    modal.hide();
+    alert('Пост обновлён!');
+    return;
+  }
+
+  // 👉 если СОЗДАНИЕ нового поста
+  const platform = selectedPlatform;
+  if (!platform) return alert('Выбери платформу');
+
+  const labels = postsByDay[dateStr]?.accounts?.[platform] || [];
+
+  const account_ids = accountsSettings[platform]
+    .filter(a =>
+      labels.includes(
+        a.username ||
+        a.displayName ||
+        a.name ||
+        a.token ||
+        a.cookiesUrl
+      )
+    )
+    .map(a => a.id);
+
+  const res = await fetch(
+    'https://dev-ai.dubadu.com/api/v1/scheduler/posts',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: CURRENT_USER.id,
+        platform,
+        account_ids,
+        run_at: runAt,
+        text: postText.value,
+        media_urls: media,
+        payload: {}
+      })
+    }
+  );
+
+  if (!res.ok) return alert('Ошибка создания поста');
+
+  const saved = await res.json();
+
+  postsById[saved.id] = saved;
+  calendar.addEvent({
+    id: saved.id,
+    title: saved.platform,
+    start: new Date(saved.run_at)
+  });
+
+  modal.hide();
+  alert('Пост создан!');
+}
+
+
+
+
+// ---------------- VALIDATION ----------------
+function validatePlatform(platform,text,files){
+  if(platform==='telegram'){
+    if(files.length>10) throw 'Максимум 10 файлов';
+    if(text.length>1024) throw 'Текст до 1024 символов';
+  }
+  if(platform==='instagram'){
+    const photos = files.filter(u=>/\.(jpg|jpeg|png|webp)$/i.test(u));
+    const videos = files.filter(u=>/\.(mp4|mov|webm)$/i.test(u));
+    if(photos.length && videos.length) throw 'Нельзя смешивать фото и видео';
+    if(photos.length>10) throw 'Максимум 10 фото';
+    if(videos.length>1) throw 'Только 1 видео';
+  }
+  if(platform==='tiktok'){
+    const videos = files.filter(u => /\.(mp4|mov|webm)$/i.test(u));
+    if(videos.length>1) throw 'Можно выбрать только одно видео для TikTok';
+    if(/[\n\t]/.test(text)) throw 'Текст не должен содержать переносы и табуляцию';
+  }
+}
+
+// ---------------- INSTANT POST ----------------
+// ---------------- INSTANT POST ----------------
+async function postNow(){
+  const time = document.getElementById('postTime').value;
+  if(!time) return alert('Укажи дату и время');
+
+  const dateStr = time.split('T')[0];
+
+  const media = selectedMediaUrls;
+
+  const post = {
+    ...postsByDay[dateStr],
+    text: postText.value,
+    media
+  };
+
+  console.log('--- POST NOW ---');
+  console.log('Date:', dateStr);
+  console.log('Text:', post.text);
+  console.log('Media:', post.media);
+  console.log('Accounts:', post.accounts);
+
+  for(const platform in post.accounts){
+    if(!post.accounts[platform].length) continue;
+
+    try {
+      validatePlatform(platform, post.text, post.media);
+      await sendPost(platform, post);
+    } catch(e){
+      alert(platform + ' error: ' + e);
+      console.error(platform + ' error:', e);
+      return;
+    }
+  }
+
+  alert('Пост отправлен!');
+}
+
+// ---------------- SEND POST ----------------
+async function sendPost(platform,post){
+  if(platform==='telegram'){
+    const photo_urls = post.media.filter(isPhoto);
+    const video_urls = post.media.filter(isVideo);
+
+    for(const name of post.accounts.telegram){
+      const accData = accountsSettings.telegram.find(a => a.username === name);
+      if(!accData) {
+        console.warn('Telegram account not found:', name);
+        continue;
+      }
+      if(!accData.chat_id) {
+        console.warn('Telegram chat_id missing for account:', name);
+        continue;
+      }
+
+      const payload = {
+        chat_id: String(accData.chat_id),
+        text: post.text,
+        text_alone: false
+      };
+      if(photo_urls.length) payload.photo_urls = photo_urls;
+      if(video_urls.length) payload.video_urls = video_urls;
+
+      console.log('--- Telegram POST ---');
+      console.log('Account:', name);
+      console.log('chat_id:', accData.chat_id);
+      console.log('Payload:', payload);
+
+      await fetch('https://dev-ai.dubadu.com/api/v1/autopost/telegram/post',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+
+  if(platform==='instagram'){
+    const photo_urls = post.media.filter(isPhoto);
+    const video_urls = post.media.filter(isVideo);
+
+    for(const token of post.accounts.instagram){
+      const accData = accountsSettings.instagram.find(a => a.displayName === token);
+      if(!accData) {
+        console.warn('Instagram account not found:', token);
+        continue;
+      }
+
+      const payload = {
+        access_token: String(accData.token),
+        instagram_id: String(accData.accountId),
+        text: post.text
+      };
+      if(photo_urls.length) payload.photo_urls = photo_urls;
+      if(video_urls.length) payload.video_urls = video_urls;
+
+      console.log('--- Instagram POST ---');
+      console.log('Account:', token);
+      console.log('Token:', accData.token);
+      console.log('Instagram ID:', accData.accountId);
+      console.log('Payload:', payload);
+
+      await fetch('https://dev-ai.dubadu.com/api/v1/autopost/instagram/post',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+
+  if(platform==='tiktok'){
+    const video_urls = post.media.filter(isVideo);
+
+    for(const cookiesUrl of post.accounts.tiktok){
+      const accData = accountsSettings.tiktok.find(a => a.displayName === cookiesUrl);
+      if(!accData) {
+        console.warn('TikTok account not found:', cookiesUrl);
+        continue;
+      }
+
+      const payload = {
+        url: video_urls[0],
+        cookies_url: accData.cookiesUrl,
+        description: post.text
+      };
+
+      console.log('--- TikTok POST ---');
+      console.log('Account:', cookiesUrl);
+      console.log('Cookies URL:', accData.cookiesUrl);
+      console.log('Payload:', payload);
+
+      await fetch('https://dev-ai.dubadu.com/tiktok/upload',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+    }
+  }
+}
+</script>
+</body>
+</html>
